@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Airlock{% endblock %} · Airlock</title>
+  <script>
+    // Apply the saved theme before the page draws, so it never flashes dark.
+    (function () {
+      var t = localStorage.getItem("airlock-theme");
+      if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/htmx.min.js"></script>
 </head>
@@ -19,7 +26,26 @@
       {% endfor %}
     </nav>
     <div class="worker" hx-get="/partials/worker" hx-trigger="load, every 3s"></div>
+    <button type="button" class="theme-toggle" id="theme-toggle" title="Switch between automatic, light and dark">Theme</button>
   </header>
+  <script>
+    (function () {
+      var order = ["auto", "light", "dark"];
+      var names = { auto: "◐ Auto", light: "☀ Light", dark: "☾ Dark" };
+      var btn = document.getElementById("theme-toggle");
+      function current() { return localStorage.getItem("airlock-theme") || "auto"; }
+      function apply(t) {
+        if (t === "auto") { delete document.documentElement.dataset.theme; localStorage.removeItem("airlock-theme"); }
+        else { document.documentElement.dataset.theme = t; localStorage.setItem("airlock-theme", t); }
+        btn.textContent = names[t];
+        btn.setAttribute("aria-label", "Theme: " + t + ". Click to change.");
+      }
+      btn.addEventListener("click", function () {
+        apply(order[(order.indexOf(current()) + 1) % order.length]);
+      });
+      apply(current());
+    })();
+  </script>
   <main>
     {% if flash %}<div class="flash {{ flash_kind }}">{{ flash }}</div>{% endif %}
     {% block content %}{% endblock %}
