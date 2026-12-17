@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Torrents{% endblock %}
+{% block content %}
+<h1>Torrents</h1>
+<p class="muted">Hybrid v1+v2 torrents made from your archived models. Pick items to package on the
+  <a href="/library">Library</a> page. Packages are hardlinks to the archived files, so they take no extra space.
+  Hashing reads every byte once: roughly 1 hour per 500 GB on these drives.</p>
+<div hx-get="/partials/torrents" hx-trigger="load, every 2s"></div>
+{% endblock %}

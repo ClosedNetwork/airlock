@@ -23,6 +23,11 @@ class Drive:
         return self.mount / "airlock"
 
 
+def _default_trackers() -> list[str]:
+    from .torrents import DEFAULT_TRACKERS
+    return DEFAULT_TRACKERS
+
+
 def _default_drives() -> list[Drive]:
     return [
         Drive("ARCHIVE-8TB", Path("/mnt/archive-8tb")),
@@ -38,6 +43,8 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8420
     reserve_gb: int = 50  # always leave this much free on each drive
+    torrents_enabled: bool = True
+    trackers: list[str] = field(default_factory=lambda: list(_default_trackers()))
 
     def drive(self, name: str) -> Drive:
         for d in self.drives:
@@ -74,7 +81,7 @@ def load() -> Config:
         data = tomllib.loads(CONFIG_FILE.read_text())
         if data.get("drives"):
             cfg.drives = [Drive(d["name"], Path(d["mount"])) for d in data["drives"]]
-        for key in ("primary", "hf_token", "host", "port", "reserve_gb"):
+        for key in ("primary", "hf_token", "host", "port", "reserve_gb", "torrents_enabled", "trackers"):
             if key in data:
                 setattr(cfg, key, data[key])
     return cfg
@@ -87,6 +94,8 @@ def save(cfg: Config) -> None:
         f"host = {q(cfg.host)}",
         f"port = {int(cfg.port)}",
         f"reserve_gb = {int(cfg.reserve_gb)}",
+        f"torrents_enabled = {'true' if cfg.torrents_enabled else 'false'}",
+        f"trackers = {q(list(cfg.trackers))}",
     ]
     if cfg.hf_token:
         lines.append(f"hf_token = {q(cfg.hf_token)}")

@@ -99,6 +99,8 @@ def connect(cfg: Config) -> sqlite3.Connection:
     if str(path) not in _init_done:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        from .torrents import SCHEMA as TORRENT_SCHEMA  # module table, always present
+        conn.executescript(TORRENT_SCHEMA)
         _init_done.add(str(path))
     return conn
 

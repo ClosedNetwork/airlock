@@ -1,0 +1,43 @@
+{% if rows %}
+<table class="grid">
+  <thead><tr><th>Package</th><th class="num">Size</th><th>Drive</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for t in rows %}
+  <tr>
+    <td>
+      <strong>{{ t.name }}</strong>
+      {% if t.repo_id %}<small class="muted">{{ t.repo_id }} · {{ t.label }}</small>{% endif %}
+      {% if t.status == 'ready' %}
+        <small class="muted">v1 <code>{{ t.infohash_v1 }}</code></small>
+        <small class="muted">{{ t.file_count }} files · {{ t.piece_size | size }} pieces</small>
+      {% endif %}
+    </td>
+    <td class="num">{{ (t.size_bytes or 0) | size if t.size_bytes else '' }}</td>
+    <td>{{ t.drive }}</td>
+    <td>
+      <span class="pill st-{{ {'ready':'archived','building':'downloading','failed':'failed'}.get(t.status, 'queued') }}">{{ t.status }}</span>
+      {% if b.get('id') == t.id %}
+        {% if b.phase == 'hashing' and b.total %}
+          {% set pct = (100 * b.done / b.total) | round(1) %}
+          <div class="bar"><div style="width: {{ pct }}%"></div></div>
+          <small>Hashing {{ pct }}% · piece {{ b.done }} of {{ b.total }}</small>
+        {% else %}<small class="muted">Linking files…</small>{% endif %}
+      {% endif %}
+      {% if t.error %}<small class="err">{{ t.error }}</small>{% endif %}
+    </td>
+    <td class="actions">
+      {% if t.status == 'ready' %}
+        <a class="pill live" href="/torrents/{{ t.id }}/file">↓ .torrent</a>
+        <button type="button" class="small" onclick="navigator.clipboard.writeText(this.dataset.magnet).then(() => { this.textContent = 'Copied ✓'; })" data-magnet="{{ t.magnet }}">Copy magnet</button>
+      {% endif %}
+      <form method="post" action="/torrents/{{ t.id }}/delete">
+        <button class="small link danger">{{ 'Cancel' if t.status == 'building' else 'Remove' }}</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">No torrents yet. On the <a href="/library">Library</a> page, check the items you want to package and press <strong>Make torrents</strong>.</p>
+{% endif %}

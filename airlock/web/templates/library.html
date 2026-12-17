@@ -8,11 +8,31 @@
 </form>
 <p class="muted">{{ rows | length }} item(s) · {{ total | size }}</p>
 {% if rows %}
+{% if cfg.torrents_enabled %}
+<form method="post" action="/torrents/create" id="mk-torrents" class="selbar torrent-bar">
+  <span>Check items, then package them as torrents.</span>
+  <button type="submit">Make torrents</button>
+</form>
+{% endif %}
 <table class="grid">
-  <thead><tr><th>Model</th><th>Variant</th><th>Kind</th><th class="num">Size</th><th>Drive</th><th>Archived</th><th>Verified</th><th></th></tr></thead>
+  <thead><tr>
+    {% if cfg.torrents_enabled %}<th title="Make a torrent">⇅</th>{% endif %}
+    <th>Model</th><th>Variant</th><th>Kind</th><th class="num">Size</th><th>Drive</th><th>Archived</th><th>Verified</th><th></th>
+  </tr></thead>
   <tbody>
   {% for r in rows %}
   <tr>
+    {% if cfg.torrents_enabled %}
+    <td class="chk">
+      {% if r.torrent in ('ready', 'queued', 'building') %}
+        <a class="pill {{ 'ok' if r.torrent == 'ready' else 'live' }}" href="/torrents" title="Torrent {{ r.torrent }}">{{ 'torrent' if r.torrent == 'ready' else r.torrent }}</a>
+      {% elif r.verify_ok == 0 %}
+        <span class="muted" title="Failed verification: re-verify before packaging">–</span>
+      {% else %}
+        <input type="checkbox" name="variant_ids" value="{{ r.id }}" form="mk-torrents" aria-label="Make a torrent of {{ r.repo_id }} {{ r.label }}">
+      {% endif %}
+    </td>
+    {% endif %}
     <td><a href="/models/{{ r.model_id }}">{{ r.repo_id }}</a></td>
     <td>{{ r.label }}</td>
     <td class="kind">{{ r.kind }}</td>

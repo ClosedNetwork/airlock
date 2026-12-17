@@ -28,4 +28,15 @@
   </table>
   <p class="muted">Airlock always leaves {{ cfg.reserve_gb }} GB free on each drive.</p>
 </section>
+<section class="panel">
+  <h2>Torrent module</h2>
+  <form method="post" action="/settings/torrents">
+    <label class="toggle"><input type="checkbox" name="enabled" value="1" {{ 'checked' if cfg.torrents_enabled else '' }}>
+      Turn on torrent packaging (adds the Torrents tab and checkboxes in the Library)</label>
+    <p><label for="trackers">Trackers written into new torrents, one per line, in priority order:</label></p>
+    <textarea id="trackers" name="trackers" rows="6" class="mono">{{ cfg.trackers | join('\n') }}</textarea>
+    <p><button type="submit">Save torrent settings</button></p>
+  </form>
+  <p class="muted">Changing trackers affects only torrents made afterwards.</p>
+</section>
 {% endblock %}

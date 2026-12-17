@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from .. import __version__, catalog, config as config_mod, db, drives, feeds as feeds_mod
 from ..config import Config
 from ..util import human_size
+from ..torrents import web as torrents_web
 from ..worker import Worker
 
 HERE = Path(__file__).parent
@@ -25,17 +26,22 @@ templates.env.globals["version"] = __version__
 ACTIVE = ("queued", "downloading", "paused", "failed")
 
 
-def create_app(cfg: Config | None = None) -> FastAPI:
+def create_app(cfg: Config | None = None, background: bool = True) -> FastAPI:
+    """background=False starts no downloader, feeds or torrent builder (for test copies)."""
     cfg = cfg or config_mod.load()
+    templates.env.globals["cfg"] = cfg
     worker = Worker(cfg)
     feeds = feeds_mod.Feeds(cfg)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        worker.start()
-        feeds.start()
+        if background:
+            worker.start()
+            feeds.start()
+            builder.start()
         yield
-        worker.stop()
+        if background:
+            worker.stop()
 
     app = FastAPI(title="Airlock", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -215,8 +221,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
     @app.get("/library", response_class=HTMLResponse)
     def library(request: Request, q: str = ""):
-        sql = ("SELECT v.*, m.repo_id, m.license, m.revision FROM variants v "
-               "JOIN models m ON m.id=v.model_id WHERE v.status='archived'")
+        sql = ("SELECT v.*, m.repo_id, m.license, m.revision, "
+               "(SELECT t.status FROM torrents t WHERE t.variant_id=v.id ORDER BY t.id DESC LIMIT 1) AS torrent "
+               "FROM variants v JOIN models m ON m.id=v.model_id WHERE v.status='archived'")
         params: tuple = ()
         if q:
             sql += " AND (m.repo_id LIKE ? OR v.label LIKE ? OR m.tags LIKE ?)"
@@ -277,6 +284,19 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             msg = "Token saved."
         config_mod.save(cfg)
         return redirect("/settings", msg, "ok")
+
+    @app.post("/settings/torrents")
+    def save_torrent_settings(enabled: str = Form(""), trackers: str = Form("")):
+        cfg.torrents_enabled = bool(enabled)
+        urls = [t.strip() for t in trackers.splitlines() if t.strip()]
+        bad = [u for u in urls if not u.startswith(("udp://", "http://", "https://", "wss://"))]
+        if bad:
+            return redirect("/settings", "Not a tracker address: " + ", ".join(bad), "error")
+        cfg.trackers = urls
+        config_mod.save(cfg)
+        return redirect("/settings", "Torrent settings saved.", "ok")
+
+    builder = torrents_web.register(app, cfg, render, redirect)
 
     @app.get("/partials/worker", response_class=HTMLResponse)
     def worker_pill(request: Request):

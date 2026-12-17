@@ -14,7 +14,7 @@ def cmd_serve(cfg, args) -> int:
     import uvicorn
     from .web.app import create_app
 
-    uvicorn.run(create_app(cfg), host=args.host or cfg.host, port=args.port or cfg.port,
+    uvicorn.run(create_app(cfg, background=not args.no_background), host=args.host or cfg.host, port=args.port or cfg.port,
                 log_level="info")
     return 0
 
@@ -70,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("serve", help="run the web app")
     s.add_argument("--host")
     s.add_argument("--port", type=int)
+    s.add_argument("--no-background", action="store_true",
+                   help="don't run downloads, feeds or torrent builds (for a test copy)")
     s.set_defaults(fn=cmd_serve)
 
     sub.add_parser("status", help="drives and catalog totals").set_defaults(fn=cmd_status)

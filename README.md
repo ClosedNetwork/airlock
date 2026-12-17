@@ -47,16 +47,40 @@ journalctl --user -u airlock -f      # logs
 - **Verify**: re-reads files and compares checksums. btrfs also checksums every
   block (run `btrfs scrub`).
 
+## Torrent module
+
+Built in, and switchable in **Settings**. In the Library, check archived items and
+press **Make torrents**. Airlock:
+
+- links the variant's files into `airlock/seed/<name>/` on the same drive (hardlinks:
+  no extra space) and adds an `AIRLOCK.json` with the source, revision, license and
+  SHA-256 of every file
+- hashes it into a **hybrid v1+v2** torrent (`airlock/seed/<name>.torrent`) with the
+  trackers from Settings
+- shows the `.torrent` download and magnet link on the **Torrents** tab
+
+Removing a torrent deletes only the package and `.torrent`; archived files stay.
+
+## Home tab sources
+
+Hugging Face (search, trending, releases), [Pirate Face](https://pirateface.co)
+(seeder counts), [drforbin.ai](https://drforbin.ai) (catalog API) and the
+[Closed Network](https://closednetwork.io) RSS feed. Refreshed hourly in the background.
+
 ## Roadmap
 
 - v2: related-model discovery (GGUF and abliterated variants), drive health
   (SMART), scheduled verification and scrub, mirroring important models to both drives
-- v3: torrents (magnet links and `.torrent` files) and seeding, restoring models
+- v3: seeding the torrent packages, downloading from magnet links, restoring models
   into LM Studio and Ollama
 
 ## Develop
 
 ```
 uv sync
-.venv/bin/airlock serve --port 8421   # a second instance for testing
+.venv/bin/airlock serve --port 8421 --no-background   # test copy: no downloads
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
