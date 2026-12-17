@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<section class="panel">
+  <h2>Hugging Face token</h2>
+  <p class="muted">Needed for gated models such as Llama and Gemma. Create a <em>read</em> token at
+    <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a>.
+    It's stored only in <code>{{ config_file }}</code> on this computer, readable only by your account.</p>
+  <p>Status: {% if token_source %}<span class="pill ok">set</span> (from {{ token_source }}){% else %}<span class="pill">not set</span>{% endif %}</p>
+  <form method="post" action="/settings/token" class="inline">
+    <input type="password" name="token" placeholder="hf_..." autocomplete="off">
+    <button type="submit">Save token</button>
+  </form>
+  {% if cfg.hf_token %}
+  <form method="post" action="/settings/token" class="inline">
+    <input type="hidden" name="clear" value="1">
+    <button type="submit" class="link danger">Remove token</button>
+  </form>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Drives</h2>
+  <table class="grid">
+    {% for d in cfg.drives %}
+    <tr><td>{{ d.name }}</td><td><code>{{ d.mount }}</code></td><td>{{ 'holds the catalog' if d.name == cfg.primary else 'catalog copy' }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">Airlock always leaves {{ cfg.reserve_gb }} GB free on each drive.</p>
+</section>
+{% endblock %}

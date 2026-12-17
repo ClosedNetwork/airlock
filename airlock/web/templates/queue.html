@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Queue{% endblock %}
+{% block content %}
+<h1>Queue</h1>
+<p class="muted">One download at a time, so the spinning disks write at full speed. Paused and stopped downloads resume where they left off.</p>
+<div hx-get="/partials/queue" hx-trigger="load, every 2s"></div>
+{% endblock %}

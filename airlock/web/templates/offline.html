@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Archive offline{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Archive offline</h1>
+  <p>The catalog lives on <strong>{{ primary }}</strong>, which isn't connected right now.
+     Turn on the storage bay and refresh this page.</p>
+  <table class="grid">
+    {% for d in drive_status %}
+    <tr><td>{{ d.name }}</td><td><code>{{ d.mount }}</code></td>
+      <td>{% if d.online %}<span class="pill ok">online</span>{% else %}<span class="pill bad">offline</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

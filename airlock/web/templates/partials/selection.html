@@ -1,0 +1,8 @@
+{% if count %}
+<form method="post" action="/archive" class="selbar">
+  <span><strong>{{ count }}</strong> selected · <strong>{{ total | size }}</strong></span>
+  <span class="muted">{{ room | size }} free across connected drives</span>
+  {% if total > room %}<span class="pill bad">Not enough space</span>{% endif %}
+  <button type="submit" {{ 'disabled' if total > room else '' }}>Archive selected</button>
+</form>
+{% endif %}

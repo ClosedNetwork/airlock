@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Airlock{% endblock %} · Airlock</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="mark">◐</span>
+      <span><strong>Airlock</strong><small>Closed Network LLM Archive</small></span>
+    </a>
+    <nav>
+      {% for href, label in [('/wanted','Want list'), ('/queue','Queue'), ('/library','Library'), ('/drives','Drives'), ('/settings','Settings')] %}
+        <a href="{{ href }}" class="{{ 'active' if request.url.path.startswith(href) else '' }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="worker" hx-get="/partials/worker" hx-trigger="load, every 3s"></div>
+  </header>
+  <main>
+    {% if flash %}<div class="flash {{ flash_kind }}">{{ flash }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer>Airlock {{ version }} · runs only on this computer</footer>
+</body>
+</html>

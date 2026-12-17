@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ m.repo_id }}{% endblock %}
+{% block content %}
+<h1>{{ m.repo_id }}</h1>
+<dl class="facts">
+  <dt>Revision</dt><dd><code>{{ m.revision }}</code></dd>
+  <dt>License</dt><dd>{{ m.license or 'unknown' }}</dd>
+  {% if m.base_model %}<dt>Base model</dt><dd>{{ m.base_model }}</dd>{% endif %}
+  {% if m.pipeline_tag %}<dt>Task</dt><dd>{{ m.pipeline_tag }}</dd>{% endif %}
+  <dt>Gated</dt><dd>{{ 'yes (' ~ m.gated ~ ')' if m.gated else 'no' }}</dd>
+  <dt>Added</dt><dd>{{ m.added_at[:10] }}</dd>
+  <dt>Source</dt><dd><a href="https://huggingface.co/{{ m.repo_id }}/tree/{{ m.revision }}" target="_blank" rel="noopener">huggingface.co ↗</a></dd>
+</dl>
+
+{% for v in m.variants %}
+<section class="card">
+  <div class="card-head">
+    <h3>{{ v.label }} <span class="pill st-{{ v.status }}">{{ v.status }}</span></h3>
+    <span class="muted">{{ v.size_bytes | size }}{% if v.drive %} · {{ v.drive }}{% endif %}</span>
+  </div>
+  {% if v.error %}<p class="err">{{ v.error }}</p>{% endif %}
+  <details>
+    <summary>{{ v.files | length }} files</summary>
+    <table class="grid files">
+      <thead><tr><th>File</th><th class="num">Size</th><th>SHA-256</th></tr></thead>
+      {% for f in v.files %}
+      <tr class="{{ 'shared' if f.shared else '' }}">
+        <td>{{ f.path }}</td>
+        <td class="num">{{ f.size | size }}</td>
+        <td><code title="{{ f.sha256 or f.expected_sha256 or '' }}">{{ (f.sha256 or f.expected_sha256 or '—')[:16] }}</code>
+          {% if f.sha256 %}✓{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </details>
+</section>
+{% endfor %}
+{% endblock %}

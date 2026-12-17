@@ -1,0 +1,42 @@
+<section class="card" id="model-{{ m.id }}">
+  <div class="card-head">
+    <div>
+      <h3><a href="/models/{{ m.id }}">{{ m.repo_id }}</a></h3>
+      <div class="meta">
+        rev <code>{{ m.revision[:12] }}</code>
+        · {{ m.license or 'license unknown' }}
+        {% if m.pipeline_tag %}· {{ m.pipeline_tag }}{% endif %}
+        {% if m.gated %}· <span class="pill warn" title="Needs a Hugging Face token and accepted terms">gated</span>{% endif %}
+        {% if m.archived_count %}· <span class="pill ok">{{ m.archived_count }} archived</span>{% endif %}
+      </div>
+    </div>
+    <a class="ext" href="https://huggingface.co/{{ m.repo_id }}" target="_blank" rel="noopener">Hugging Face ↗</a>
+  </div>
+  {% if m.variants %}
+  <table class="variants">
+    {% for v in m.variants %}
+    <tr class="st-{{ v.status }}">
+      <td class="chk">
+        {% if v.status in ('available', 'wanted') %}
+          <input type="checkbox" aria-label="Archive {{ v.label }}" {{ 'checked' if v.status == 'wanted' else '' }}
+                 hx-post="/variants/{{ v.id }}/toggle" hx-target="#model-{{ m.id }}" hx-swap="outerHTML">
+        {% else %}
+          <span class="pill st-{{ v.status }}">{{ v.status }}</span>
+        {% endif %}
+      </td>
+      <td class="label">{{ v.label }}</td>
+      <td class="kind">{{ v.kind }}</td>
+      <td class="num">{{ v.size_bytes | size }}</td>
+      <td class="drive">{{ v.drive or '' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No weight files found in this repository.</p>
+  {% endif %}
+  {% if m.removable %}
+  <form method="post" action="/models/{{ m.id }}/delete" class="remove">
+    <button class="link danger" type="submit">Remove from list</button>
+  </form>
+  {% endif %}
+</section>

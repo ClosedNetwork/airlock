@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Library{% endblock %}
+{% block content %}
+<h1>Library</h1>
+<form method="get" class="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, quantization or tag" autofocus>
+  <button type="submit">Search</button>
+</form>
+<p class="muted">{{ rows | length }} item(s) · {{ total | size }}</p>
+{% if rows %}
+<table class="grid">
+  <thead><tr><th>Model</th><th>Variant</th><th>Kind</th><th class="num">Size</th><th>Drive</th><th>Archived</th><th>Verified</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td><a href="/models/{{ r.model_id }}">{{ r.repo_id }}</a></td>
+    <td>{{ r.label }}</td>
+    <td class="kind">{{ r.kind }}</td>
+    <td class="num">{{ r.size_bytes | size }}</td>
+    <td>{{ r.drive }}</td>
+    <td>{{ (r.archived_at or '')[:10] }}</td>
+    <td>
+      {% if r.verify_ok == 0 %}<span class="pill bad" title="{{ r.error }}">failed</span>
+      {% else %}<span class="pill ok">{{ (r.verified_at or '')[:10] }}</span>{% endif %}
+    </td>
+    <td><form method="post" action="/variants/{{ r.id }}/verify"><button class="small">Verify</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">{% if q %}No matches.{% else %}Nothing archived yet.{% endif %}</p>
+{% endif %}
+{% endblock %}

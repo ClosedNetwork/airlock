@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Drives{% endblock %}
+{% block content %}
+<h1>Drives</h1>
+<div class="drives">
+{% for d in drive_status %}
+  {% set c = counts.get(d.name, {}) %}
+  <section class="card">
+    <div class="card-head">
+      <h3>{{ d.name }} {% if d.primary %}<span class="pill">catalog</span>{% endif %}</h3>
+      {% if d.online %}<span class="pill ok">online</span>{% else %}<span class="pill bad">offline</span>{% endif %}
+    </div>
+    <p class="muted"><code>{{ d.mount }}</code></p>
+    {% if d.online %}
+      <div class="bar big"><div style="width: {{ d.pct }}%"></div></div>
+      <p>{{ d.used | size }} used of {{ d.total | size }} · <strong>{{ d.free | size }} free</strong></p>
+      {% if d.pending %}<p class="muted">{{ d.pending | size }} reserved for queued downloads</p>{% endif %}
+      <p>{{ c.n or 0 }} archived item(s), {{ (c.bytes or 0) | size }}
+        {% if c.bad %}· <span class="pill bad">{{ c.bad }} failed verification</span>{% endif %}</p>
+      {% if c.oldest %}<p class="muted">Oldest verification: {{ c.oldest[:10] }}</p>{% endif %}
+    {% endif %}
+  </section>
+{% endfor %}
+</div>
+<form method="post" action="/verify-all"><button type="submit">Verify everything</button></form>
+<p class="muted">Re-reads every archived file and checks its SHA-256. On spinning disks this takes about 1.5 hours per TB.</p>
+
+<h2>Activity</h2>
+<table class="grid">
+  {% for e in events %}
+  <tr class="ev-{{ e.level }}"><td class="muted">{{ e.at[:16] | replace('T', ' ') }}</td><td>{{ e.message }}</td></tr>
+  {% else %}
+  <tr><td class="muted">No activity yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

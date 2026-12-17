@@ -1,0 +1,102 @@
+"""Drive detection, free space and placement."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import shutil
+import sqlite3
+import threading
+import time
+
+from .config import Config, Drive
+
+_TTL = 10.0
+_cache: dict[str, tuple[float, bool]] = {}
+_lock = threading.Lock()
+
+
+def _really_mounted(path: str) -> bool:
+    # An automount point shows up as "autofs" until the drive is actually mounted.
+    with open("/proc/self/mounts") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) > 2 and parts[1] == path and parts[2] != "autofs":
+                return True
+    return False
+
+
+def is_online(drive: Drive, fresh: bool = False) -> bool:
+    key = str(drive.mount)
+    with _lock:
+        hit = _cache.get(key)
+        if hit and not fresh and time.monotonic() - hit[0] < _TTL:
+            return hit[1]
+
+    # Touching the folder triggers the automount. With the bay off this can
+    # block for the fstab device timeout, so probe in a thread with a limit.
+    result = {"ok": False}
+
+    def probe() -> None:
+        try:
+            os.listdir(drive.mount)
+            result["ok"] = True
+        except OSError:
+            pass
+
+    t = threading.Thread(target=probe, daemon=True)
+    t.start()
+    t.join(12)
+    online = result["ok"] and _really_mounted(key)
+    with _lock:
+        _cache[key] = (time.monotonic(), online)
+    return online
+
+
+def ensure_root(drive: Drive) -> None:
+    drive.root.mkdir(exist_ok=True)
+    marker = drive.root / "drive.json"
+    if not marker.exists():
+        marker.write_text(json.dumps({
+            "name": drive.name,
+            "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "note": "Airlock: Closed Network LLM Archive",
+        }, indent=2) + "\n")
+
+
+def pending_bytes(conn: sqlite3.Connection) -> dict[str, int]:
+    """Bytes already promised to each drive by queued or running downloads."""
+    rows = conn.execute(
+        "SELECT drive, SUM(size_bytes) FROM variants "
+        "WHERE status IN ('queued','downloading','paused') AND drive IS NOT NULL GROUP BY drive"
+    ).fetchall()
+    return {r[0]: r[1] or 0 for r in rows}
+
+
+def status(cfg: Config, conn: sqlite3.Connection | None = None) -> list[dict]:
+    pending = pending_bytes(conn) if conn is not None else {}
+    out = []
+    for d in cfg.drives:
+        info = {"name": d.name, "mount": str(d.mount), "online": is_online(d),
+                "primary": d.name == cfg.primary, "pending": pending.get(d.name, 0)}
+        if info["online"]:
+            u = shutil.disk_usage(d.mount)
+            reserve = cfg.reserve_gb * 10**9
+            info.update(total=u.total, used=u.used, free=u.free,
+                        pct=round(100 * u.used / u.total, 1) if u.total else 0,
+                        available=max(0, u.free - reserve - info["pending"]))
+        out.append(info)
+    return out
+
+
+def pick_drive(cfg: Config, conn: sqlite3.Connection, size: int, prefer: str | None = None) -> Drive | None:
+    """Prefer the drive the model already lives on, else the one with the most room."""
+    candidates = [s for s in status(cfg, conn) if s["online"] and s["available"] >= size]
+    if not candidates:
+        return None
+    for s in candidates:
+        if s["name"] == prefer:
+            return cfg.drive(s["name"])
+    best = max(candidates, key=lambda s: s["available"])
+    return cfg.drive(best["name"])

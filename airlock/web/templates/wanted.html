@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Want list{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Want list</h1>
+  <p class="muted">Paste Hugging Face links or IDs, one per line. Then check the variants you want to keep and press Archive.</p>
+  <form method="post" action="/models/add" class="add">
+    <textarea name="repo" rows="2" placeholder="https://huggingface.co/Qwen/Qwen3-8B&#10;unsloth/Qwen3-8B-GGUF" required></textarea>
+    <button type="submit">Add to list</button>
+  </form>
+</section>
+
+<div class="selection" hx-get="/partials/selection" hx-trigger="load, selection-changed from:body"></div>
+
+{% for m in models %}
+  {% include "partials/model_card.html" %}
+{% else %}
+  <p class="empty">Your want list is empty. Add a model above to get started.</p>
+{% endfor %}
+{% endblock %}

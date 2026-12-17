@@ -1,0 +1,62 @@
+# Airlock
+
+**Closed Network LLM Archive.** Curate a list of LLMs, download exactly the variants
+you want (original safetensors, GGUF quantizations), and keep them checksummed on
+local drives.
+
+Code lives here; **all data lives on the archive drives**.
+
+## Layout
+
+| What | Where |
+|---|---|
+| Code | `~/Work/airlock` |
+| Model files | `/mnt/archive-*/airlock/hf/<org>/<model>/<revision>/` |
+| Catalog | `/mnt/archive-8tb/airlock/catalog.db`, copied to `/mnt/archive-4tb/airlock/` |
+| Settings and token | `~/.config/airlock/config.toml` (mode 600, never committed) |
+
+Each model folder contains `airlock-manifest.json` with its source link, exact
+revision, license and the SHA-256 of every file, so the folders stay useful even
+without Airlock.
+
+## Use
+
+- Web app: <http://127.0.0.1:8420> (also in the app launcher as **Airlock**)
+- `airlock status` shows drives and catalog totals
+- `airlock add <hf-link-or-id> ...` adds models to the want list
+- `airlock init` prepares the drives and creates the catalog
+
+The web app runs as a user service:
+
+```
+systemctl --user status airlock
+systemctl --user restart airlock     # after code changes
+journalctl --user -u airlock -f      # logs
+```
+
+## How it works
+
+- **Want list**: add a repo, and each variant gets a checkbox. GGUF files are
+  grouped by quantization, including split files. README and config files are
+  copied with every variant.
+- **Queue**: one download at a time, since spinning disks slow down with parallel
+  writes. Downloads resume from `.part` files and are hashed while writing, then
+  checked against Hugging Face's SHA-256 for LFS files.
+- **Placement**: a model's variants stay on one drive where possible; otherwise
+  the drive with the most room wins. 50 GB is always left free.
+- **Verify**: re-reads files and compares checksums. btrfs also checksums every
+  block (run `btrfs scrub`).
+
+## Roadmap
+
+- v2: related-model discovery (GGUF and abliterated variants), drive health
+  (SMART), scheduled verification and scrub, mirroring important models to both drives
+- v3: torrents (magnet links and `.torrent` files) and seeding, restoring models
+  into LM Studio and Ollama
+
+## Develop
+
+```
+uv sync
+.venv/bin/airlock serve --port 8421   # a second instance for testing
+```

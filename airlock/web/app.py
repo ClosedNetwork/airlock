@@ -1,0 +1,238 @@
+"""Airlock web app. Runs only on this computer (127.0.0.1)."""
+
+from __future__ import annotations
+
+import contextlib
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from .. import __version__, catalog, config as config_mod, db, drives
+from ..config import Config
+from ..util import human_size
+from ..worker import Worker
+
+HERE = Path(__file__).parent
+templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.filters["size"] = human_size
+templates.env.globals["version"] = __version__
+
+ACTIVE = ("queued", "downloading", "paused", "failed")
+
+
+def create_app(cfg: Config | None = None) -> FastAPI:
+    cfg = cfg or config_mod.load()
+    worker = Worker(cfg)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        worker.start()
+        yield
+        worker.stop()
+
+    app = FastAPI(title="Airlock", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+    def render(request: Request, name: str, status_code: int = 200, **ctx):
+        ctx.setdefault("flash", request.query_params.get("msg"))
+        ctx.setdefault("flash_kind", request.query_params.get("kind", "info"))
+        return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+    def redirect(url: str, msg: str | None = None, kind: str = "info") -> RedirectResponse:
+        if msg:
+            url += ("&" if "?" in url else "?") + urlencode({"msg": msg, "kind": kind})
+        return RedirectResponse(url, status_code=303)
+
+    def back(request: Request, default: str) -> str:
+        ref = request.headers.get("referer", "")
+        path = ref.split("://", 1)[-1].split("/", 1)
+        return "/" + path[1].split("?")[0] if len(path) == 2 else default
+
+    @app.exception_handler(db.CatalogOffline)
+    async def catalog_offline(request: Request, exc: db.CatalogOffline):
+        if request.headers.get("HX-Request"):
+            return HTMLResponse('<span class="pill warn">Archive offline</span>')
+        return render(request, "offline.html", status_code=503,
+                      drive_status=drives.status(cfg), primary=cfg.primary)
+
+    # ---------------- pages ----------------
+
+    @app.get("/")
+    def home():
+        return RedirectResponse("/wanted", status_code=303)
+
+    @app.get("/wanted", response_class=HTMLResponse)
+    def wanted(request: Request):
+        with db.session(cfg) as c:
+            models = catalog.load_models(c)
+        return render(request, "wanted.html", models=models)
+
+    @app.post("/models/add")
+    def add_model(repo: str = Form(...)):
+        added, existing, errors = [], [], []
+        for line in [l.strip() for l in repo.replace(",", "\n").splitlines() if l.strip()]:
+            try:
+                with db.session(cfg) as c:
+                    mid, created = catalog.add_hf_model(cfg, c, line)
+                (added if created else existing).append(line)
+            except db.CatalogOffline:
+                raise
+            except Exception as e:
+                errors.append(f"{line}: {e}")
+        parts = []
+        if added:
+            parts.append(f"Added {len(added)} model(s).")
+        if existing:
+            parts.append(f"{len(existing)} already on the list.")
+        if errors:
+            parts.append("Problems: " + " | ".join(errors))
+        return redirect("/wanted", " ".join(parts) or "Nothing to add.", "error" if errors else "ok")
+
+    @app.post("/models/{mid}/delete")
+    def delete_model(mid: int):
+        with db.session(cfg) as c:
+            m = catalog.load_models(c, "id=?", (mid,))
+            if not m:
+                return redirect("/wanted", "Model not found.", "error")
+            if not m[0]["removable"]:
+                return redirect("/wanted", "That model has archived files, so it can't be removed here.", "error")
+            c.execute("DELETE FROM models WHERE id=?", (mid,))
+            db.log(c, "info", f"Removed {m[0]['repo_id']} from the list")
+        return redirect("/wanted", f"Removed {m[0]['repo_id']}.", "ok")
+
+    @app.post("/variants/{vid}/toggle", response_class=HTMLResponse)
+    def toggle(request: Request, vid: int):
+        with db.session(cfg) as c:
+            c.execute("UPDATE variants SET status = CASE status WHEN 'available' THEN 'wanted' "
+                      "WHEN 'wanted' THEN 'available' ELSE status END WHERE id=?", (vid,))
+            mid = c.execute("SELECT model_id FROM variants WHERE id=?", (vid,)).fetchone()["model_id"]
+            m = catalog.load_models(c, "id=?", (mid,))[0]
+        resp = render(request, "partials/model_card.html", m=m)
+        resp.headers["HX-Trigger"] = "selection-changed"
+        return resp
+
+    @app.get("/partials/selection", response_class=HTMLResponse)
+    def selection(request: Request):
+        with db.session(cfg) as c:
+            rows = c.execute("SELECT size_bytes FROM variants WHERE status='wanted'").fetchall()
+            ds = drives.status(cfg, c)
+        room = sum(d.get("available", 0) for d in ds if d["online"])
+        return render(request, "partials/selection.html", count=len(rows),
+                      total=sum(r["size_bytes"] for r in rows), room=room)
+
+    @app.post("/archive")
+    def archive():
+        with db.session(cfg) as c:
+            queued, no_room = catalog.queue_wanted(cfg, c)
+        worker.wake()
+        if not queued and not no_room:
+            return redirect("/wanted", "Nothing is checked.", "warn")
+        msg = f"Queued {queued} item(s)."
+        if no_room:
+            msg += " Not enough space for: " + ", ".join(no_room)
+        return redirect("/queue", msg, "warn" if no_room else "ok")
+
+    @app.get("/queue", response_class=HTMLResponse)
+    def queue(request: Request):
+        return render(request, "queue.html")
+
+    @app.get("/partials/queue", response_class=HTMLResponse)
+    def queue_rows(request: Request):
+        with db.session(cfg) as c:
+            rows = [dict(r) for r in c.execute(
+                "SELECT v.*, m.repo_id FROM variants v JOIN models m ON m.id=v.model_id "
+                "WHERE v.status IN ('queued','downloading','paused','failed') "
+                "ORDER BY CASE v.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 "
+                "WHEN 'paused' THEN 2 ELSE 3 END, v.queued_at, v.id")]
+        return render(request, "partials/queue_rows.html", rows=rows, w=worker.snapshot())
+
+    @app.post("/variants/{vid}/{action}")
+    def variant_action(request: Request, vid: int, action: str):
+        if action == "pause":
+            worker.pause(vid)
+        elif action in ("resume", "retry"):
+            with db.session(cfg) as c:
+                c.execute("UPDATE variants SET status='queued', error=NULL "
+                          "WHERE id=? AND status IN ('paused','failed')", (vid,))
+            worker.wake()
+        elif action == "cancel":
+            worker.cancel(vid)
+        elif action == "verify":
+            worker.request_verify([vid])
+            return redirect(back(request, "/library"), "Verification queued.", "ok")
+        return redirect(back(request, "/queue"))
+
+    @app.get("/library", response_class=HTMLResponse)
+    def library(request: Request, q: str = ""):
+        sql = ("SELECT v.*, m.repo_id, m.license, m.revision FROM variants v "
+               "JOIN models m ON m.id=v.model_id WHERE v.status='archived'")
+        params: tuple = ()
+        if q:
+            sql += " AND (m.repo_id LIKE ? OR v.label LIKE ? OR m.tags LIKE ?)"
+            like = f"%{q}%"
+            params = (like, like, like)
+        sql += " ORDER BY m.repo_id, v.kind, v.size_bytes DESC"
+        with db.session(cfg) as c:
+            rows = [dict(r) for r in c.execute(sql, params)]
+        return render(request, "library.html", rows=rows, q=q,
+                      total=sum(r["size_bytes"] for r in rows))
+
+    @app.get("/models/{mid}", response_class=HTMLResponse)
+    def model_detail(request: Request, mid: int):
+        with db.session(cfg) as c:
+            models = catalog.load_models(c, "id=?", (mid,))
+            if not models:
+                return redirect("/wanted", "Model not found.", "error")
+            m = models[0]
+            for v in m["variants"]:
+                v["files"] = [dict(f) for f in c.execute(
+                    "SELECT * FROM files WHERE variant_id=? ORDER BY shared, path", (v["id"],))]
+        return render(request, "model.html", m=m)
+
+    @app.get("/drives", response_class=HTMLResponse)
+    def drives_page(request: Request):
+        with db.session(cfg) as c:
+            ds = drives.status(cfg, c)
+            counts = {r["drive"]: dict(r) for r in c.execute(
+                "SELECT drive, COUNT(*) AS n, SUM(size_bytes) AS bytes, "
+                "SUM(CASE WHEN verify_ok=0 THEN 1 ELSE 0 END) AS bad, MIN(verified_at) AS oldest "
+                "FROM variants WHERE status='archived' GROUP BY drive")}
+            events = [dict(r) for r in c.execute("SELECT * FROM events ORDER BY id DESC LIMIT 25")]
+        return render(request, "drives.html", drive_status=ds, counts=counts, events=events)
+
+    @app.post("/verify-all")
+    def verify_all():
+        with db.session(cfg) as c:
+            ids = [r["id"] for r in c.execute(
+                "SELECT id FROM variants WHERE status='archived' ORDER BY verified_at")]
+        worker.request_verify(ids)
+        return redirect("/drives", f"Verification queued for {len(ids)} item(s).", "ok")
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings(request: Request):
+        return render(request, "settings.html", cfg=cfg, token_source=cfg.token_source(),
+                      config_file=str(config_mod.CONFIG_FILE))
+
+    @app.post("/settings/token")
+    def save_token(token: str = Form(""), clear: str = Form("")):
+        if clear:
+            cfg.hf_token = None
+            msg = "Token removed from Airlock settings."
+        else:
+            token = token.strip()
+            if not token.startswith("hf_"):
+                return redirect("/settings", "That doesn't look like a Hugging Face token (they start with hf_).", "error")
+            cfg.hf_token = token
+            msg = "Token saved."
+        config_mod.save(cfg)
+        return redirect("/settings", msg, "ok")
+
+    @app.get("/partials/worker", response_class=HTMLResponse)
+    def worker_pill(request: Request):
+        return render(request, "partials/worker.html", w=worker.snapshot())
+
+    return app

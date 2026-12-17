@@ -1,0 +1,43 @@
+{% if rows %}
+<table class="grid">
+  <thead><tr><th>Model</th><th>Variant</th><th class="num">Size</th><th>Drive</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% set live = w.variant_id == r.id and w.mode == 'downloading' %}
+    <tr class="st-{{ r.status }}">
+      <td>{{ r.repo_id }}</td>
+      <td>{{ r.label }}</td>
+      <td class="num">{{ r.size_bytes | size }}</td>
+      <td>{{ r.drive or '' }}</td>
+      <td>
+        <span class="pill st-{{ r.status }}">{{ r.status }}</span>
+        {% if live and w.total %}
+          {% set pct = (100 * w.done / w.total) | round(1) %}
+          <div class="bar"><div style="width: {{ pct }}%"></div></div>
+          <small>{{ pct }}% · {{ w.done | size }} of {{ w.total | size }} · {{ w.speed | size }}/s
+            {% if w.speed > 0 %}· about {{ ((w.total - w.done) / w.speed / 60) | round | int }} min left{% endif %}</small>
+          <small class="muted file">{{ w.file }}</small>
+        {% elif w.variant_id == r.id and w.mode == 'waiting' %}
+          <small class="muted">{{ w.message }}</small>
+        {% endif %}
+        {% if r.error %}<small class="err">{{ r.error }}</small>{% endif %}
+      </td>
+      <td class="actions">
+        {% if r.status in ('queued', 'downloading') %}
+          <form method="post" action="/variants/{{ r.id }}/pause"><button class="small">Pause</button></form>
+        {% endif %}
+        {% if r.status == 'paused' %}
+          <form method="post" action="/variants/{{ r.id }}/resume"><button class="small">Resume</button></form>
+        {% endif %}
+        {% if r.status == 'failed' %}
+          <form method="post" action="/variants/{{ r.id }}/retry"><button class="small">Retry</button></form>
+        {% endif %}
+        <form method="post" action="/variants/{{ r.id }}/cancel"><button class="small link danger">Remove</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">Nothing in the queue. Check variants on the <a href="/wanted">want list</a> and press Archive.</p>
+{% endif %}

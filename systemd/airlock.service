@@ -1,0 +1,14 @@
+[Unit]
+Description=Airlock: Closed Network LLM Archive (web app on 127.0.0.1:8420)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/Work/airlock/.venv/bin/airlock serve
+Restart=on-failure
+RestartSec=10
+# Give in-flight writes time to flush; downloads resume on next start.
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
