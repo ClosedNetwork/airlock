@@ -60,6 +60,13 @@ CREATE TABLE IF NOT EXISTS events (
     message TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_variants_status ON variants(status);
+CREATE TABLE IF NOT EXISTS hf_snapshots (   -- like counts over time, for day/week rankings
+    repo_id   TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    likes     INTEGER NOT NULL,
+    downloads INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_snapshots ON hf_snapshots(repo_id, at);
 """
 
 

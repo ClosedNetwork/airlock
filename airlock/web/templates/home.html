@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<section class="panel search-panel">
+  <h1>Find models</h1>
+  <form class="search" hx-get="/partials/search" hx-target="#search-results" hx-indicator="#search-spin"
+        hx-trigger="submit, input changed delay:500ms from:input[name=q], change from:select">
+    <input type="search" name="q" placeholder="Search Hugging Face: qwen4, gemma, deepseek…" autocomplete="off" autofocus>
+    <select name="kind" aria-label="Filter">
+      <option value="all">All models</option>
+      <option value="gguf">GGUF only</option>
+      <option value="uncensored">Abliterated / uncensored</option>
+    </select>
+    <button type="submit">Search</button>
+    <span id="search-spin" class="htmx-indicator muted">Searching…</span>
+  </form>
+  <div id="search-results"></div>
+</section>
+
+<div hx-get="/partials/home-feeds" hx-trigger="load, every 60s"></div>
+{% endblock %}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import html
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -11,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, catalog, config as config_mod, db, drives
+from .. import __version__, catalog, config as config_mod, db, drives, feeds as feeds_mod
 from ..config import Config
 from ..util import human_size
 from ..worker import Worker
@@ -27,10 +28,12 @@ ACTIVE = ("queued", "downloading", "paused", "failed")
 def create_app(cfg: Config | None = None) -> FastAPI:
     cfg = cfg or config_mod.load()
     worker = Worker(cfg)
+    feeds = feeds_mod.Feeds(cfg)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         worker.start()
+        feeds.start()
         yield
         worker.stop()
 
@@ -62,8 +65,52 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     # ---------------- pages ----------------
 
     @app.get("/")
-    def home():
-        return RedirectResponse("/wanted", status_code=303)
+    def root():
+        return RedirectResponse("/home", status_code=303)
+
+    def listed_repos() -> set[str]:
+        try:
+            with db.session(cfg) as c:
+                return {r["repo_id"] for r in c.execute("SELECT repo_id FROM models")}
+        except db.CatalogOffline:
+            return set()
+
+    @app.get("/home", response_class=HTMLResponse)
+    def home(request: Request):
+        return render(request, "home.html")
+
+    @app.get("/partials/home-feeds", response_class=HTMLResponse)
+    def home_feeds(request: Request):
+        return render(request, "partials/home_feeds.html", f=feeds.snapshot(), listed=listed_repos())
+
+    @app.post("/home/refresh", response_class=HTMLResponse)
+    def home_refresh(request: Request):
+        feeds.refresh_now()
+        return HTMLResponse('<span class="pill live">Refreshing…</span>')
+
+    @app.get("/partials/search", response_class=HTMLResponse)
+    def search(request: Request, q: str = "", kind: str = "all"):
+        q = q.strip()
+        if not q:
+            return HTMLResponse("")
+        try:
+            results = feeds_mod.search(cfg, q, kind)
+            error = None
+        except Exception as e:
+            results, error = [], f"Search failed: {e}"
+        return render(request, "partials/search_results.html", results=results, error=error,
+                      listed=listed_repos(), q=q)
+
+    @app.post("/home/want", response_class=HTMLResponse)
+    def home_want(repo: str = Form(...)):
+        try:
+            with db.session(cfg) as c:
+                _, created = catalog.add_hf_model(cfg, c, repo)
+        except db.CatalogOffline:
+            return HTMLResponse('<span class="pill warn">Archive offline</span>')
+        except Exception as e:
+            return HTMLResponse(f'<span class="pill bad" title="{html.escape(str(e))}">Failed</span>')
+        return HTMLResponse('<a class="pill ok" href="/wanted">On want list ✓</a>')
 
     @app.get("/wanted", response_class=HTMLResponse)
     def wanted(request: Request):

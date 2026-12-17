@@ -14,7 +14,7 @@
       <span><strong>Airlock</strong><small>Closed Network LLM Archive</small></span>
     </a>
     <nav>
-      {% for href, label in [('/wanted','Want list'), ('/queue','Queue'), ('/library','Library'), ('/drives','Drives'), ('/settings','Settings')] %}
+      {% for href, label in [('/home','Home'), ('/wanted','Want list'), ('/queue','Queue'), ('/library','Library'), ('/drives','Drives'), ('/settings','Settings')] %}
         <a href="{{ href }}" class="{{ 'active' if request.url.path.startswith(href) else '' }}">{{ label }}</a>
       {% endfor %}
     </nav>

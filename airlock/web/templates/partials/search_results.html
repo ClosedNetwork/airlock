@@ -1,0 +1,10 @@
+{% from "partials/macros.html" import model_row %}
+{% if error %}<p class="err">{{ error }}</p>
+{% elif results %}
+<p class="muted">{{ results | length }} result(s) for “{{ q }}”, most downloaded first</p>
+<ul class="mlist">
+  {% for m in results %}{{ model_row(m, listed) }}{% endfor %}
+</ul>
+{% else %}
+<p class="muted">No models found for “{{ q }}”.</p>
+{% endif %}

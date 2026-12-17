@@ -1,0 +1,111 @@
+{% from "partials/macros.html" import model_row, want_button %}
+{% set d = f.data %}
+<div class="feeds-head">
+  <span class="muted">
+    {% if f.updated %}Updated {{ f.updated[11:16] }} UTC{% else %}Loading feeds…{% endif %}
+    {% if f.refreshing %}· refreshing…{% endif %}
+  </span>
+  <form hx-post="/home/refresh" hx-swap="outerHTML"><button class="small link">Refresh now</button></form>
+</div>
+
+{% if not d %}
+  <p class="empty">Fetching trending models, torrents and news. This takes about 20 seconds the first time.</p>
+{% else %}
+<div class="feeds">
+
+  <section class="card feed">
+    <h2>Top today</h2>
+    {% if d.top_day %}
+      <p class="muted small">Most new likes in the last 24 hours</p>
+      <ul class="mlist">{% for m in d.top_day %}{{ model_row(m, listed, m.gain_day, 'today') }}{% endfor %}</ul>
+    {% else %}
+      <p class="muted small">Daily ranking starts once Airlock has a day of history ({{ d.history_hours or 0 }} h so far). Showing Hugging Face's trending list meanwhile.</p>
+      <ul class="mlist">{% for m in (d.trending or [])[:15] %}{{ model_row(m, listed) }}{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  <section class="card feed">
+    <h2>Top this week</h2>
+    {% if d.top_week %}
+      <p class="muted small">Most new likes in the last 7 days</p>
+      <ul class="mlist">{% for m in d.top_week %}{{ model_row(m, listed, m.gain_week, 'this week') }}{% endfor %}</ul>
+    {% else %}
+      <p class="muted small">Weekly ranking starts after 7 days of history. Showing the most-downloaded trending models meanwhile.</p>
+      <ul class="mlist">{% for m in ((d.trending or []) | sort(attribute='downloads', reverse=True))[:15] %}{{ model_row(m, listed) }}{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  <section class="card feed">
+    <h2>Most seeded torrents <a class="src" href="https://pirateface.co" target="_blank" rel="noopener">Pirate Face ↗</a></h2>
+    {% if d.torrents and d.torrents.top %}
+    <ul class="mlist">
+      {% for t in d.torrents.top %}
+      <li class="mrow">
+        <div class="mname">
+          <a href="https://pirateface.co/{{ t.id }}" target="_blank" rel="noopener">{{ t.id }}</a>
+          <span class="mmeta"><strong class="gain">{{ t.seeders }}</strong> seeders · {{ t.leechers }} leechers
+            {% if t.rescued %}<span class="pill warn">rescued</span>{% endif %}</span>
+        </div>
+        {{ want_button(t.id, listed) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% if d.torrents.needs %}
+      <p class="muted small">Needs seeders: {% for n in d.torrents.needs[:6] %}{{ n.id }}{{ ', ' if not loop.last }}{% endfor %}</p>
+    {% endif %}
+    {% else %}<p class="muted small">No torrent data yet.</p>{% endif %}
+  </section>
+
+  <section class="card feed">
+    <h2>Abliterated &amp; uncensored</h2>
+    <p class="muted small">Trending on Hugging Face</p>
+    <ul class="mlist">{% for m in (d.uncensored or [])[:15] %}{{ model_row(m, listed) }}{% endfor %}</ul>
+  </section>
+
+  <section class="card feed">
+    <h2>Fresh releases</h2>
+    <p class="muted small">New uploads from labs and quantizers you watch</p>
+    <ul class="mlist">
+      {% for m in (d.releases or [])[:15] %}
+      <li class="mrow">
+        <div class="mname">
+          <a href="https://huggingface.co/{{ m.id }}" target="_blank" rel="noopener">{{ m.id }}</a>
+          <span class="mmeta">{{ m.created }} · ♥ {{ m.likes }} {% if m.gguf %}<span class="pill">GGUF</span>{% endif %}</span>
+        </div>
+        {{ want_button(m.id, listed) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card feed">
+    <h2>New torrent listings <a class="src" href="https://drforbin.ai" target="_blank" rel="noopener">drforbin.ai ↗</a></h2>
+    <ul class="mlist">
+      {% for t in (d.drforbin or []) %}
+      <li class="mrow">
+        <div class="mname">
+          <a href="{{ t.url }}" target="_blank" rel="noopener">{{ t.title }}</a>
+          <span class="mmeta">{{ t.variant }} · {{ t.size | size }} · {{ t.license }} · {{ t.date }}</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="card feed">
+    <h2>News</h2>
+    <ul class="mlist">
+      {% for n in (d.news or []) %}
+      <li class="mrow"><div class="mname">
+        <a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.title }}</a>
+        <span class="mmeta">{{ n.source }} · {{ n.date }}</span>
+      </div></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+</div>
+{% if f.errors %}
+  <p class="muted small">Some sources didn't respond: {{ f.errors.keys() | join(', ') }}. Showing the last good data.</p>
+{% endif %}
+{% endif %}

@@ -1,0 +1,24 @@
+{% macro want_button(repo, listed) -%}
+  {% if repo in listed %}
+    <a class="pill ok" href="/wanted">On want list ✓</a>
+  {% else %}
+    <form hx-post="/home/want" hx-swap="outerHTML" class="want">
+      <input type="hidden" name="repo" value="{{ repo }}">
+      <button class="small" type="submit">+ Want</button>
+    </form>
+  {% endif %}
+{%- endmacro %}
+
+{% macro model_row(m, listed, stat=None, stat_label='') -%}
+<li class="mrow">
+  <div class="mname">
+    <a href="https://huggingface.co/{{ m.id }}" target="_blank" rel="noopener">{{ m.id }}</a>
+    <span class="mmeta">
+      {% if stat is not none %}<strong class="gain">+{{ stat }}</strong> {{ stat_label }} · {% endif %}
+      ♥ {{ m.likes }} · ↓ {{ m.downloads }}
+      {% if m.gguf %}<span class="pill">GGUF</span>{% endif %}
+    </span>
+  </div>
+  {{ want_button(m.id, listed) }}
+</li>
+{%- endmacro %}
