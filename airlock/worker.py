@@ -173,8 +173,12 @@ class Worker:
                     progress(f["size"])
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                sha = fetch_hf_file(m["repo_id"], m["revision"], f["path"], dest, f["size"],
-                                    f["expected_sha256"], self.cfg.token(), progress, should_stop)
+                # Take the drive one file at a time; a waiting torrent build goes in between files.
+                with drives.gate.hold(drive.name, on_wait=lambda: self._update(
+                        waiting="Paused between files while a torrent is built on this drive")):
+                    self._update(waiting=None)
+                    sha = fetch_hf_file(m["repo_id"], m["revision"], f["path"], dest, f["size"],
+                                        f["expected_sha256"], self.cfg.token(), progress, should_stop)
                 with db.session(self.cfg) as c:
                     c.execute("UPDATE files SET sha256=? WHERE id=?", (sha, f["id"]))
                     # The same shared file may belong to sibling variants on this drive.
@@ -259,7 +263,8 @@ class Worker:
                 if not dest.exists():
                     problems.append(f"missing {f['path']}")
                     continue
-                digest = hash_file(dest, progress, self._shutdown.is_set)
+                with drives.gate.hold(drive.name):
+                    digest = hash_file(dest, progress, self._shutdown.is_set)
                 want = f["sha256"] or f["expected_sha256"]
                 if want and digest != want:
                     problems.append(f"checksum mismatch {f['path']}")

@@ -17,6 +17,7 @@
           <small>{{ pct }}% · {{ w.done | size }} of {{ w.total | size }} · {{ w.speed | size }}/s
             {% if w.speed > 0 %}· about {{ ((w.total - w.done) / w.speed / 60) | round | int }} min left{% endif %}</small>
           <small class="muted file">{{ w.file }}</small>
+          {% if w.waiting %}<small class="muted">{{ w.waiting }}</small>{% endif %}
         {% elif w.variant_id == r.id and w.mode == 'waiting' %}
           <small class="muted">{{ w.message }}</small>
         {% endif %}

@@ -88,11 +88,17 @@ class TorrentBuilder:
                 raise Cancelled
             self.state.update(done=done, total=total, phase="hashing")
 
+        def on_wait() -> None:
+            self.state.update(phase="waiting")
+
         try:
-            pkg = maker.build_package(drive, m, dict(v), files)
-            comment = (f"{m['repo_id']} ({v['label']}) at revision {m['revision']}. "
-                       f"Source: https://huggingface.co/{m['repo_id']}. Packaged by Airlock.")
-            info = maker.make_torrent(pkg, self.cfg.trackers, comment, on_piece)
+            # Waits for the current download file on this drive to finish, then has the drive to itself.
+            with drives.gate.hold(drive.name, priority=True, on_wait=on_wait):
+                self.state.update(phase="linking")
+                pkg = maker.build_package(drive, m, dict(v), files)
+                comment = (f"{m['repo_id']} ({v['label']}) at revision {m['revision']}. "
+                           f"Source: https://huggingface.co/{m['repo_id']}. Packaged by Airlock.")
+                info = maker.make_torrent(pkg, self.cfg.trackers, comment, on_piece)
             with db.session(self.cfg) as c:
                 c.execute(
                     "UPDATE torrents SET status='ready', size_bytes=?, file_count=?, piece_size=?, "

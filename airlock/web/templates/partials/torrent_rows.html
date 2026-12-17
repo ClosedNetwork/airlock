@@ -21,6 +21,7 @@
           {% set pct = (100 * b.done / b.total) | round(1) %}
           <div class="bar"><div style="width: {{ pct }}%"></div></div>
           <small>Hashing {{ pct }}% · piece {{ b.done }} of {{ b.total }}</small>
+        {% elif b.phase == 'waiting' %}<small class="muted">Waiting for the current download file on {{ t.drive }} to finish…</small>
         {% else %}<small class="muted">Linking files…</small>{% endif %}
       {% endif %}
       {% if t.error %}<small class="err">{{ t.error }}</small>{% endif %}

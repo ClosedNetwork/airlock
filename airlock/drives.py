@@ -100,3 +100,60 @@ def pick_drive(cfg: Config, conn: sqlite3.Connection, size: int, prefer: str | N
             return cfg.drive(s["name"])
     best = max(candidates, key=lambda s: s["available"])
     return cfg.drive(best["name"])
+
+
+class DriveGate:
+    """One heavy job per drive at a time, so the disk streams at full speed.
+
+    Downloads take the drive one file at a time. A torrent build waiting for a
+    drive gets it as soon as the current file finishes, then hands it back.
+    """
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._locks: dict[str, threading.Lock] = {}
+        self._waiting: dict[str, int] = {}
+
+    def _lock(self, name: str) -> threading.Lock:
+        with self._guard:
+            return self._locks.setdefault(name, threading.Lock())
+
+    def priority_waiting(self, name: str) -> bool:
+        with self._guard:
+            return self._waiting.get(name, 0) > 0
+
+    def busy(self, name: str) -> bool:
+        return self._lock(name).locked()
+
+    def hold(self, name: str, priority: bool = False, on_wait=None):
+        gate = self
+
+        class _Hold:
+            def __enter__(self_inner):
+                lock = gate._lock(name)
+                if priority:
+                    with gate._guard:
+                        gate._waiting[name] = gate._waiting.get(name, 0) + 1
+                    try:
+                        if on_wait and lock.locked():
+                            on_wait()
+                        lock.acquire()
+                    finally:
+                        with gate._guard:
+                            gate._waiting[name] -= 1
+                else:
+                    # Step aside while a priority job is queued for this drive.
+                    while gate.priority_waiting(name) or not lock.acquire(timeout=0.5):
+                        if on_wait:
+                            on_wait()
+                        time.sleep(0.5)
+                return self_inner
+
+            def __exit__(self_inner, *exc):
+                gate._lock(name).release()
+                return False
+
+        return _Hold()
+
+
+gate = DriveGate()
