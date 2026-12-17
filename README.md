@@ -6,6 +6,18 @@ local drives.
 
 Code lives here; **all data lives on the archive drives**.
 
+![Airlock Home tab: model search, top models today and this week](docs/screenshots/home-light.png)
+
+## Screenshots
+
+| | |
+|---|---|
+| **Home, dark theme**: search, trending, abliterated models, torrent seeders, releases, news ![Home tab in dark theme](docs/screenshots/home-dark.png) | **Want list**: one checkbox per variant, with sizes ![Want list with checkboxes per variant](docs/screenshots/want-list.png) |
+| **Queue**: one download at a time, with progress and resume ![Download queue with progress](docs/screenshots/queue.png) | **Library**: archived models, verification, torrent packaging ![Library of archived models](docs/screenshots/library.png) |
+| **Torrents**: hybrid v1+v2 torrents built from archived models ![Torrent building progress](docs/screenshots/torrents.png) | |
+
+Light, dark and automatic themes are available from the button in the top-right corner.
+
 ## Layout
 
 | What | Where |
