@@ -81,7 +81,8 @@ class TorrentBuilder:
             return
 
         self._cancel.discard(tid)
-        self.state = {"id": tid, "name": t["name"], "done": 0, "total": 0, "phase": "linking"}
+        self.state = {"id": tid, "name": t["name"], "done": 0, "total": 0, "phase": "linking",
+                      "drive": drive.name, "size": v["size_bytes"]}
 
         def on_piece(done: int, total: int) -> None:
             if tid in self._cancel:

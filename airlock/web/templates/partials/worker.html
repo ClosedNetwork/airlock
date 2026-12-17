@@ -1,7 +1,7 @@
 {% if w.mode == 'downloading' and w.total %}
-  <a href="/queue" class="pill live">↓ {{ (100 * w.done / w.total) | round | int }}% · {{ w.speed | size }}/s</a>
+  <a href="/activity" class="pill live">↓ {{ (100 * w.done / w.total) | round | int }}% · {{ w.speed | size }}/s</a>
 {% elif w.mode == 'verifying' and w.total %}
-  <span class="pill live">Verifying {{ (100 * w.done / w.total) | round | int }}%</span>
+  <a href="/activity" class="pill live">Verifying {{ (100 * w.done / w.total) | round | int }}%</a>
 {% elif w.mode == 'waiting' %}
   <span class="pill warn">{{ w.message }}</span>
 {% elif w.mode == 'offline' %}
@@ -9,5 +9,5 @@
 {% elif w.mode == 'error' %}
   <span class="pill bad" title="{{ w.message }}">Worker error</span>
 {% else %}
-  <span class="pill">Idle</span>
+  <a href="/activity" class="pill">Idle</a>
 {% endif %}

@@ -44,7 +44,7 @@ def hash_file(path: Path, progress: Callable[[int], None] | None = None,
 def fetch_hf_file(repo_id: str, revision: str, filename: str, dest: Path, size: int,
                   expected_sha: str | None, token: str | None,
                   progress: Callable[[int], None], should_stop: Callable[[], bool],
-                  retries: int = 8) -> str:
+                  retries: int = 8, on_resume: Callable[[int], None] | None = None) -> str:
     """Download one file to dest. Returns its SHA-256. Resumes from dest.part."""
     url = hf_hub_url(repo_id, filename, revision=revision)
     part = dest.with_name(dest.name + ".part")
@@ -61,7 +61,8 @@ def fetch_hf_file(repo_id: str, revision: str, filename: str, dest: Path, size: 
                         raise Stopped
                     h.update(chunk)
                     pos += len(chunk)
-                    progress(len(chunk))
+                    # Bytes already on disk: count toward progress, not toward download speed.
+                    (on_resume or progress)(len(chunk))
 
     headers = {"User-Agent": f"airlock/{__version__}"}
     if token:

@@ -138,6 +138,13 @@ class Worker:
                 stats["t"], stats["last_done"] = t, stats["done"]
                 self._update(done=stats["done"], speed=max(0.0, stats["speed"]))
 
+        def already_done(n: int) -> None:
+            """Progress that isn't new download (files kept from before a restart)."""
+            stats["done"] += n
+            stats["last_done"] += n
+            self._update(done=stats["done"])
+
+        progress.already_done = already_done
         return progress, stats
 
     def _download_variant(self, vid: int) -> None:
@@ -162,7 +169,7 @@ class Worker:
         progress, stats = self._progress_tracker(total)
         self._stop_req.pop(vid, None)
         self._set(mode="downloading", variant_id=vid, name=name, total=total, done=0,
-                  speed=0.0, file="")
+                  speed=0.0, file="", drive=drive.name, started=time.time())
         should_stop = lambda: vid in self._stop_req or self._shutdown.is_set()
 
         try:
@@ -170,7 +177,7 @@ class Worker:
                 dest = safe_join(target, f["path"])
                 self._update(file=f["path"])
                 if self._already_have(m["id"], drive.name, f, dest):
-                    progress(f["size"])
+                    progress.already_done(f["size"])
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 # Take the drive one file at a time; a waiting torrent build goes in between files.
@@ -178,7 +185,8 @@ class Worker:
                         waiting="Paused between files while a torrent is built on this drive")):
                     self._update(waiting=None)
                     sha = fetch_hf_file(m["repo_id"], m["revision"], f["path"], dest, f["size"],
-                                        f["expected_sha256"], self.cfg.token(), progress, should_stop)
+                                        f["expected_sha256"], self.cfg.token(), progress, should_stop,
+                                        on_resume=progress.already_done)
                 with db.session(self.cfg) as c:
                     c.execute("UPDATE files SET sha256=? WHERE id=?", (sha, f["id"]))
                     # The same shared file may belong to sibling variants on this drive.
@@ -253,7 +261,8 @@ class Worker:
         target = model_dir(drive, m["repo_id"], m["revision"])
         total = sum(f["size"] for f in files)
         progress, _ = self._progress_tracker(total)
-        self._set(mode="verifying", variant_id=vid, name=name, total=total, done=0, speed=0.0, file="")
+        self._set(mode="verifying", variant_id=vid, name=name, total=total, done=0, speed=0.0, file="",
+                  drive=drive.name, started=time.time())
 
         problems = []
         try:

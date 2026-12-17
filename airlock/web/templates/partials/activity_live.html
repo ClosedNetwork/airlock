@@ -1,0 +1,123 @@
+
+{% if offline %}<div class="flash warn">The archive drives are offline. Turn on the storage bay to resume.</div>{% endif %}
+
+<div class="activity">
+
+  <section class="card span2">
+    <h2>Live now</h2>
+    {% set live = [] %}
+    <ul class="jobs">
+      {% if w.mode == 'downloading' %}{% set _ = live.append(1) %}
+      <li class="job">
+        <span class="job-icon live">↓</span>
+        <div class="job-body">
+          <strong>Downloading</strong> {{ w.name }}
+          {% set pct = ((100 * w.done / w.total) | round(1)) if w.total else 0 %}
+          <small>{{ pct }}% · {{ w.done | size }} of {{ w.total | size }} · {{ w.speed | size }}/s
+            {% if w.speed > 0 %}· about {{ ((w.total - w.done) / w.speed / 60) | round | int }} min left{% endif %} · to {{ w.drive }}</small>
+          <div class="bar"><div style="width: {{ pct }}%"></div></div>
+          <small class="muted file">{{ w.file }}</small>
+          {% if w.waiting %}<small class="warn-text">{{ w.waiting }}</small>{% endif %}
+        </div>
+      </li>
+      {% elif w.mode == 'verifying' %}{% set _ = live.append(1) %}
+      <li class="job">
+        <span class="job-icon live">✓</span>
+        <div class="job-body">
+          <strong>Verifying</strong> {{ w.name }}
+          {% set pct = ((100 * w.done / w.total) | round(1)) if w.total else 0 %}
+          <small>{{ pct }}% · {{ w.done | size }} of {{ w.total | size }} · {{ w.speed | size }}/s · on {{ w.drive }}</small>
+          <div class="bar"><div style="width: {{ pct }}%"></div></div>
+        </div>
+      </li>
+      {% elif w.mode == 'waiting' %}{% set _ = live.append(1) %}
+      <li class="job"><span class="job-icon warn">⏸</span><div class="job-body"><strong>Download waiting</strong> {{ w.name }}<small class="muted">{{ w.message }}</small></div></li>
+      {% elif w.mode == 'error' %}{% set _ = live.append(1) %}
+      <li class="job"><span class="job-icon bad">!</span><div class="job-body"><strong>Downloader error</strong><small class="err">{{ w.message }}</small></div></li>
+      {% endif %}
+
+      {% if b.get('id') %}{% set _ = live.append(1) %}
+      <li class="job">
+        <span class="job-icon {{ 'warn' if b.phase == 'waiting' else 'live' }}">⇅</span>
+        <div class="job-body">
+          <strong>{{ 'Torrent waiting' if b.phase == 'waiting' else 'Building torrent' }}</strong> {{ b.name }}
+          {% if b.phase == 'hashing' and b.total %}
+            {% set pct = ((100 * b.done / b.total) | round(1)) if b.total else 0 %}
+            <small>Hashing {{ pct }}% · piece {{ b.done }} of {{ b.total }} · on {{ b.drive }}</small>
+            <div class="bar"><div style="width: {{ pct }}%"></div></div>
+          {% elif b.phase == 'waiting' %}
+            <small class="muted">Waiting for the current download file on {{ b.drive }} to finish</small>
+          {% else %}<small class="muted">Linking files on {{ b.drive }}…</small>{% endif %}
+        </div>
+      </li>
+      {% endif %}
+
+      {% if f.refreshing %}{% set _ = live.append(1) %}
+      <li class="job"><span class="job-icon live">⟳</span><div class="job-body"><strong>Refreshing Home feeds</strong>
+        <small class="muted">Hugging Face, Pirate Face, drforbin.ai, news</small></div></li>
+      {% endif %}
+    </ul>
+    {% if not live %}<p class="muted">Nothing running right now.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Network</h2>
+    <div class="rates">
+      <div><span class="rate-label">↓ Download</span><span class="rate">{{ net.down | size }}/s</span></div>
+      <div><span class="rate-label">↑ Upload</span><span class="rate">{{ net.up | size }}/s</span></div>
+    </div>
+    <p class="muted small">Whole computer, all apps included.</p>
+  </section>
+
+  <section class="card">
+    <h2>Seeding</h2>
+    <p class="muted">Not running. Airlock makes torrents but doesn't seed them yet.
+      Open a <code>.torrent</code> from the <a href="/torrents">Torrents</a> tab in your torrent app to seed it.</p>
+  </section>
+
+  {% for d in drive_status %}
+  {% set r = io.get(d.name) %}
+  <section class="card">
+    <h2>{{ d.name }}
+      {% if d.online %}<span class="pill ok">online</span>{% else %}<span class="pill bad">offline</span>{% endif %}</h2>
+    {% if d.online %}
+      <div class="rates">
+        <div><span class="rate-label">Write</span><span class="rate">{{ (r.write if r else 0) | size }}/s</span></div>
+        <div><span class="rate-label">Read</span><span class="rate">{{ (r.read if r else 0) | size }}/s</span></div>
+      </div>
+      <p class="small">
+        {% if users.get(d.name) %}In use by: <strong>{{ users[d.name] | join(', ') }}</strong>
+        {% else %}<span class="muted">Idle</span>{% endif %}
+      </p>
+      <div class="bar"><div style="width: {{ d.pct }}%"></div></div>
+      <p class="muted small">{{ d.free | size }} free of {{ d.total | size }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  <section class="card">
+    <h2>Up next</h2>
+    {% if upnext %}
+    <ul class="mlist">
+      {% for u in upnext %}
+      <li class="mrow"><div class="mname">{{ u.repo_id }} · {{ u.label }}
+        <span class="mmeta">{{ u.size_bytes | size }} · {{ u.drive }}{% if u.status == 'paused' %} · <span class="pill st-paused">paused</span>{% endif %}</span></div></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">Queue is empty.</p>{% endif %}
+    <p class="muted small">{{ totals.n }} item(s) in the queue · {{ totals.b | size }} total
+      {% if torrent_queue %}· {{ torrent_queue }} torrent(s) waiting{% endif %} · <a href="/queue">Queue</a></p>
+  </section>
+
+  <section class="card span2">
+    <h2>Recent activity</h2>
+    <table class="grid">
+      {% for e in events %}
+      <tr class="ev-{{ e.level }}"><td class="muted nowrap">{{ e.at[5:16] | replace('T', ' ') }} UTC</td><td>{{ e.message }}</td></tr>
+      {% else %}
+      <tr><td class="muted">No activity yet.</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+
+</div>

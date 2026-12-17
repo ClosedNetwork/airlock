@@ -298,6 +298,40 @@ def create_app(cfg: Config | None = None, background: bool = True) -> FastAPI:
 
     builder = torrents_web.register(app, cfg, render, redirect)
 
+    @app.get("/activity", response_class=HTMLResponse)
+    def activity(request: Request):
+        return render(request, "activity.html")
+
+    @app.get("/partials/activity", response_class=HTMLResponse)
+    def activity_live(request: Request):
+        w, b, f = worker.snapshot(), dict(builder.state), feeds.snapshot()
+        io = drives.io_rates(cfg)
+        net = drives.net_rates()
+        try:
+            with db.session(cfg) as c:
+                ds = drives.status(cfg, c)
+                upnext = [dict(r) for r in c.execute(
+                    "SELECT v.label, v.size_bytes, v.drive, v.status, m.repo_id FROM variants v "
+                    "JOIN models m ON m.id=v.model_id WHERE v.status IN ('queued','paused') "
+                    "ORDER BY v.status='paused', v.queued_at, v.id LIMIT 5")]
+                totals = c.execute(
+                    "SELECT COUNT(*) n, COALESCE(SUM(size_bytes),0) b FROM variants "
+                    "WHERE status IN ('queued','downloading','paused')").fetchone()
+                tq = c.execute("SELECT COUNT(*) FROM torrents WHERE status='queued'").fetchone()[0]
+                events = [dict(r) for r in c.execute("SELECT * FROM events ORDER BY id DESC LIMIT 30")]
+            offline = False
+        except db.CatalogOffline:
+            ds, upnext, totals, tq, events, offline = drives.status(cfg), [], {"n": 0, "b": 0}, 0, [], True
+        # Who is using each drive right now.
+        users: dict[str, list[str]] = {}
+        if w.get("mode") in ("downloading", "verifying") and w.get("drive"):
+            users.setdefault(w["drive"], []).append("download" if w["mode"] == "downloading" else "verification")
+        if b.get("drive") and b.get("phase") in ("linking", "hashing"):
+            users.setdefault(b["drive"], []).append("torrent build")
+        return render(request, "partials/activity_live.html", w=w, b=b, f=f, io=io, net=net,
+                      drive_status=ds, users=users, upnext=upnext, totals=totals, torrent_queue=tq,
+                      events=events, offline=offline)
+
     @app.get("/partials/worker", response_class=HTMLResponse)
     def worker_pill(request: Request):
         return render(request, "partials/worker.html", w=worker.snapshot())

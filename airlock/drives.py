@@ -157,3 +157,62 @@ class DriveGate:
 
 
 gate = DriveGate()
+
+
+# ---- live throughput, from the kernel's counters ----
+
+_io_prev: dict[str, tuple[float, int, int]] = {}
+_net_prev: tuple[float, int, int] | None = None
+
+
+def _device_for(mount: str) -> str | None:
+    with open("/proc/self/mounts") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) > 2 and parts[1] == mount and parts[2] != "autofs" and parts[0].startswith("/dev/"):
+                return os.path.basename(os.path.realpath(parts[0]))
+    return None
+
+
+def io_rates(cfg: Config) -> dict[str, dict]:
+    """Bytes/second read and written per drive since the last call."""
+    stats = {}
+    with open("/proc/diskstats") as f:
+        for line in f:
+            p = line.split()
+            stats[p[2]] = (int(p[5]) * 512, int(p[9]) * 512)  # sectors read, written
+    now = time.monotonic()
+    out = {}
+    for d in cfg.drives:
+        dev = _device_for(str(d.mount))
+        if not dev or dev not in stats:
+            continue
+        rd, wr = stats[dev]
+        prev = _io_prev.get(d.name)
+        _io_prev[d.name] = (now, rd, wr)
+        if prev and now > prev[0]:
+            dt = now - prev[0]
+            out[d.name] = {"read": max(0, (rd - prev[1]) / dt), "write": max(0, (wr - prev[2]) / dt), "device": dev}
+        else:
+            out[d.name] = {"read": 0.0, "write": 0.0, "device": dev}
+    return out
+
+
+def net_rates() -> dict:
+    """Bytes/second received and sent across all network interfaces except loopback."""
+    global _net_prev
+    rx = tx = 0
+    with open("/proc/net/dev") as f:
+        for line in f.readlines()[2:]:
+            name, data = line.split(":", 1)
+            if name.strip() == "lo":
+                continue
+            fields = data.split()
+            rx += int(fields[0])
+            tx += int(fields[8])
+    now = time.monotonic()
+    prev, _net_prev = _net_prev, (now, rx, tx)
+    if prev and now > prev[0]:
+        dt = now - prev[0]
+        return {"down": max(0, (rx - prev[1]) / dt), "up": max(0, (tx - prev[2]) / dt)}
+    return {"down": 0.0, "up": 0.0}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<h1>Activity</h1>
+<p class="muted">Everything Airlock is doing right now. Updates every 2 seconds.</p>
+<div hx-get="/partials/activity" hx-trigger="load, every 2s"></div>
+{% endblock %}
