@@ -39,9 +39,9 @@ def cmd_status(cfg, args) -> int:
 def cmd_add(cfg, args) -> int:
     with db.session(cfg) as c:
         for repo in args.repos:
-            mid, created = catalog.add_hf_model(cfg, c, repo)
-            m = catalog.load_models(c, "id=?", (mid,))[0]
-            print(f"{'Added' if created else 'Already listed'}: {m['repo_id']} @ {m['revision'][:12]}")
+            r = catalog.add_hf_model(cfg, c, repo)
+            m = catalog.load_models(c, "id=?", (r.model_id,))[0]
+            print(f"{r.note}  (rev {m['revision'][:12]})" if r.created else f"Skipped: {r.note}")
             for v in m["variants"]:
                 print(f"   {v['label']:<24} {v['kind']:<9} {human_size(v['size_bytes']):>10}  {v['status']}")
     return 0

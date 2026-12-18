@@ -12,6 +12,9 @@
     </div>
     <a class="ext" href="https://huggingface.co/{{ m.repo_id }}" target="_blank" rel="noopener">Hugging Face ↗</a>
   </div>
+  {% if m.same_files %}
+  <p class="dupe-note">Possible duplicate: some weight files here are byte-identical (same SHA-256) to {{ m.same_files | join(', ') }}. Check before archiving both.</p>
+  {% endif %}
   {% if m.variants %}
   <table class="variants">
     {% for v in m.variants %}

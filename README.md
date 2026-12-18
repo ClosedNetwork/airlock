@@ -51,6 +51,11 @@ journalctl --user -u airlock -f      # logs
 - **Want list**: add a repo, and each variant gets a checkbox. GGUF files are
   grouped by quantization, including split files. README and config files are
   copied with every variant.
+- **No duplicates**: a repo already in the catalog isn't added again, whatever
+  the link format, letter case or revision. You're told where it stands
+  (on the want list, queued, downloading or archived), and Want buttons across
+  the app show the same. If a new repo's weight files are byte-identical
+  (same SHA-256) to another repo's, such as a re-upload, its card says so.
 - **Queue**: one download at a time, since spinning disks slow down with parallel
   writes. Downloads resume from `.part` files and are hashed while writing, then
   checked against Hugging Face's SHA-256 for LFS files.

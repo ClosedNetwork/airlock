@@ -1,6 +1,19 @@
+{% macro state_pill(state, already=False) -%}
+  {%- set pre = 'Already ' if already else '' -%}
+  {%- if state == 'archived' -%}
+    <a class="pill ok" href="/library" title="At least one variant is safely on the archive drives">{{ pre }}{{ 'archived' if already else 'Archived' }} ✓</a>
+  {%- elif state == 'downloading' -%}
+    <a class="pill live" href="/activity">{{ pre }}{{ 'downloading' if already else 'Downloading' }}</a>
+  {%- elif state == 'queued' -%}
+    <a class="pill st-queued" href="/queue">{{ pre }}{{ 'queued' if already else 'Queued' }}</a>
+  {%- else -%}
+    <a class="pill ok" href="/wanted">{{ 'Already on want list' if already else 'On want list' }} ✓</a>
+  {%- endif -%}
+{%- endmacro %}
+
 {% macro want_button(repo, listed) -%}
-  {% if repo in listed %}
-    <a class="pill ok" href="/wanted">On want list ✓</a>
+  {% if repo|lower in listed %}
+    {{ state_pill(listed[repo|lower]) }}
   {% else %}
     <form hx-post="/home/want" hx-swap="outerHTML" class="want">
       <input type="hidden" name="repo" value="{{ repo }}">

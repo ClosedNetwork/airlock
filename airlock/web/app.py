@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import __version__, catalog, config as config_mod, db, drives, feeds as feeds_mod
+from .. import __version__, catalog, config as config_mod, db, drives, feeds as feeds_mod, hf
 from ..config import Config
 from ..util import human_size
 from ..torrents import web as torrents_web
@@ -74,12 +74,12 @@ def create_app(cfg: Config | None = None, background: bool = True) -> FastAPI:
     def root():
         return RedirectResponse("/home", status_code=303)
 
-    def listed_repos() -> set[str]:
+    def listed_repos() -> dict[str, str]:
         try:
             with db.session(cfg) as c:
-                return {r["repo_id"] for r in c.execute("SELECT repo_id FROM models")}
+                return catalog.repo_states(c)
         except db.CatalogOffline:
-            return set()
+            return {}
 
     @app.get("/home", response_class=HTMLResponse)
     def home(request: Request):
@@ -111,12 +111,17 @@ def create_app(cfg: Config | None = None, background: bool = True) -> FastAPI:
     def home_want(repo: str = Form(...)):
         try:
             with db.session(cfg) as c:
-                _, created = catalog.add_hf_model(cfg, c, repo)
+                r = catalog.add_hf_model(cfg, c, repo)
         except db.CatalogOffline:
             return HTMLResponse('<span class="pill warn">Archive offline</span>')
         except Exception as e:
             return HTMLResponse(f'<span class="pill bad" title="{html.escape(str(e))}">Failed</span>')
-        return HTMLResponse('<a class="pill ok" href="/wanted">On want list ✓</a>')
+        if r.created:
+            title = f' title="{html.escape(r.note)}"' if r.same_files else ""
+            extra = " · same files as another repo" if r.same_files else ""
+            return HTMLResponse(f'<a class="pill ok" href="/wanted"{title}>Added to want list ✓{extra}</a>')
+        pill = templates.get_template("partials/macros.html").module.state_pill(r.state, True)
+        return HTMLResponse(str(pill))
 
     @app.get("/wanted", response_class=HTMLResponse)
     def wanted(request: Request):
@@ -126,24 +131,37 @@ def create_app(cfg: Config | None = None, background: bool = True) -> FastAPI:
 
     @app.post("/models/add")
     def add_model(repo: str = Form(...)):
-        added, existing, errors = [], [], []
+        added, dupes, errors, seen = [], [], [], set()
         for line in [l.strip() for l in repo.replace(",", "\n").splitlines() if l.strip()]:
             try:
+                key = hf.parse_repo(line).lower()
+            except ValueError as e:
+                errors.append(str(e))
+                continue
+            if key in seen:
+                continue  # the same repo pasted twice
+            seen.add(key)
+            try:
                 with db.session(cfg) as c:
-                    mid, created = catalog.add_hf_model(cfg, c, line)
-                (added if created else existing).append(line)
+                    r = catalog.add_hf_model(cfg, c, line)
+                (added if r.created else dupes).append(r)
             except db.CatalogOffline:
                 raise
             except Exception as e:
                 errors.append(f"{line}: {e}")
         parts = []
         if added:
-            parts.append(f"Added {len(added)} model(s).")
-        if existing:
-            parts.append(f"{len(existing)} already on the list.")
+            parts.append(f"Added {', '.join(r.repo_id for r in added)}.")
+            parts += [r.note.split(". ", 1)[1] for r in added if r.same_files]
+        if dupes:
+            parts.append("Not added, to avoid duplicates: " + " ".join(r.note for r in dupes))
         if errors:
             parts.append("Problems: " + " | ".join(errors))
-        return redirect("/wanted", " ".join(parts) or "Nothing to add.", "error" if errors else "ok")
+        kind = "error" if errors else "warn" if dupes else "ok"
+        resp = redirect("/wanted", " ".join(parts) or "Nothing to add.", kind)
+        if dupes and not added:  # jump to the model that's already there
+            resp.headers["location"] += f"#model-{dupes[0].model_id}"
+        return resp
 
     @app.post("/models/{mid}/delete")
     def delete_model(mid: int):

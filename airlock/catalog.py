@@ -5,23 +5,85 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from dataclasses import dataclass, field
 
 from . import db, drives, hf
 from .config import Config
 from .util import model_dir
 
 
-def add_hf_model(cfg: Config, conn: sqlite3.Connection, text: str) -> tuple[int, bool]:
-    """Add a Hugging Face repo to the catalog. Returns (model_id, created)."""
-    repo_id = hf.parse_repo(text)
-    data = hf.fetch(repo_id, cfg.token())
+@dataclass
+class AddResult:
+    model_id: int
+    created: bool
+    repo_id: str
+    state: str          # archived | downloading | queued | listed | new
+    note: str           # one line for the person: why it was or wasn't added
+    same_files: list[str] = field(default_factory=list)  # other repos holding identical weights
 
-    row = conn.execute(
-        "SELECT id FROM models WHERE source='hf' AND repo_id=? AND revision=?",
-        (data["repo_id"], data["revision"]),
-    ).fetchone()
-    if row:
-        return row["id"], False
+
+STATE_TEXT = {
+    "archived": "already archived",
+    "downloading": "already downloading",
+    "queued": "already in the download queue",
+    "listed": "already on your want list",
+}
+
+
+def repo_states(conn: sqlite3.Connection) -> dict[str, str]:
+    """Every catalogued repo (lower-cased) and its furthest state, for the Want buttons."""
+    out: dict[str, str] = {}
+    rank = {"listed": 0, "queued": 1, "downloading": 2, "archived": 3}
+    for r in conn.execute(
+        "SELECT m.repo_id, v.status FROM models m LEFT JOIN variants v ON v.model_id = m.id"
+    ):
+        st = r["status"]
+        state = ("archived" if st == "archived" else
+                 "downloading" if st in ("downloading", "paused") else
+                 "queued" if st == "queued" else "listed")
+        key = r["repo_id"].lower()
+        if rank[state] >= rank.get(out.get(key, "listed"), 0):
+            out[key] = state
+    return out
+
+
+def find_repo(conn: sqlite3.Connection, repo_id: str) -> sqlite3.Row | None:
+    """The catalogued model for this repo, whatever its revision or letter case."""
+    return conn.execute(
+        "SELECT * FROM models WHERE source='hf' AND repo_id = ? COLLATE NOCASE "
+        "ORDER BY added_at DESC LIMIT 1", (repo_id,)).fetchone()
+
+
+def same_files_elsewhere(conn: sqlite3.Connection, model_id: int) -> list[str]:
+    """Other repos whose weight files are byte-identical (same SHA-256) to this model's."""
+    rows = conn.execute(
+        "SELECT DISTINCT m2.repo_id || CASE WHEN v2.status='archived' THEN ' (archived)' ELSE '' END AS r "
+        "FROM files f JOIN variants v ON v.id = f.variant_id "
+        "JOIN files f2 ON f2.expected_sha256 = f.expected_sha256 AND f2.shared = 0 "
+        "JOIN variants v2 ON v2.id = f2.variant_id JOIN models m2 ON m2.id = v2.model_id "
+        "WHERE v.model_id = ? AND f.shared = 0 AND f.expected_sha256 IS NOT NULL "
+        "AND m2.id != ? ORDER BY r", (model_id, model_id)).fetchall()
+    # A repo listed once archived and once not: keep only the archived mention.
+    names = [r["r"] for r in rows]
+    return [n for n in names if not (n + " (archived)") in names]
+
+
+def add_hf_model(cfg: Config, conn: sqlite3.Connection, text: str) -> AddResult:
+    """Add a Hugging Face repo to the catalog, refusing duplicates."""
+    repo_id = hf.parse_repo(text)
+
+    existing = find_repo(conn, repo_id)
+    if existing:
+        state = repo_states(conn).get(existing["repo_id"].lower(), "listed")
+        return AddResult(existing["id"], False, existing["repo_id"], state,
+                         f"{existing['repo_id']} is {STATE_TEXT[state]}.")
+
+    data = hf.fetch(repo_id, cfg.token())
+    existing = find_repo(conn, data["repo_id"])  # HF may correct the letter case
+    if existing:
+        state = repo_states(conn).get(existing["repo_id"].lower(), "listed")
+        return AddResult(existing["id"], False, existing["repo_id"], state,
+                         f"{existing['repo_id']} is {STATE_TEXT[state]}.")
 
     cur = conn.execute(
         "INSERT INTO models (source, repo_id, revision, license, gated, pipeline_tag, base_model, tags, added_at) "
@@ -42,7 +104,11 @@ def add_hf_model(cfg: Config, conn: sqlite3.Connection, text: str) -> tuple[int,
         conn.executemany(
             "INSERT INTO files (variant_id, path, size, expected_sha256, shared) VALUES (?,?,?,?,?)", rows)
     db.log(conn, "info", f"Added {data['repo_id']} ({len(data['groups'])} variants)")
-    return model_id, True
+    same = same_files_elsewhere(conn, model_id)
+    note = f"Added {data['repo_id']}."
+    if same:
+        note += " Some of its files are identical to " + ", ".join(same) + "."
+    return AddResult(model_id, True, data["repo_id"], "new", note, same)
 
 
 def load_models(conn: sqlite3.Connection, where: str = "1=1", params: tuple = ()) -> list[dict]:
@@ -55,6 +121,7 @@ def load_models(conn: sqlite3.Connection, where: str = "1=1", params: tuple = ()
             (m["id"],))]
         m["removable"] = not any(v["status"] in ("archived", "downloading") for v in m["variants"])
         m["archived_count"] = sum(v["status"] == "archived" for v in m["variants"])
+        m["same_files"] = same_files_elsewhere(conn, m["id"])
     return models
 
 
